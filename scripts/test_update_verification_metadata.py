@@ -90,21 +90,29 @@ class UpdateVerificationMetadataTest(unittest.TestCase):
 
     def test_changed_checksum_is_caught_after_a_killed_run(self):
         self.commit(metadata(component("lib", "1", {"lib-1.jar": LISTED})))
-        script.METADATA.write_text(metadata())
-        with self.assertRaisesRegex(SystemExit, "org.example:lib:1:lib-1.jar"):
+        # Gradle can outlive the killed script and finish the list, changed checksum included.
+        script.METADATA.write_text(metadata(component("lib", "1", {"lib-1.jar": CHANGED})))
+        with self.assertRaisesRegex(SystemExit, "(?s)org.example:lib:1:lib-1.jar.*already differed from the last commit"):
             self.run_script(component("lib", "1", {"lib-1.jar": CHANGED}))
 
-    def test_failed_gradle_run_puts_the_old_list_back(self):
+    def test_added_checksum_counts_as_a_change(self):
+        one = component("lib", "1", {"lib-1.jar": LISTED})
+        self.commit(metadata(one))
+        with self.assertRaisesRegex(SystemExit, "org.example:lib:1:lib-1.jar"):
+            self.run_script(one.replace("         </artifact>", f'            <sha256 value="{CHANGED}"/>\n         </artifact>'))
+
+    def test_failed_or_interrupted_run_puts_the_old_list_back(self):
         old = metadata(component("lib", "1", {"lib-1.jar": LISTED}))
         self.commit(old)
 
-        def gradle(_):
-            script.METADATA.write_text(metadata())
-            raise subprocess.CalledProcessError(1, "gradlew")
-        script.gradle = gradle
-        with self.assertRaises(subprocess.CalledProcessError):
-            script.main()
-        self.assertEqual(old, script.METADATA.read_text())
+        for error in subprocess.CalledProcessError(1, "gradlew"), KeyboardInterrupt():
+            def gradle(_):
+                script.METADATA.write_text(metadata())
+                raise error
+            script.gradle = gradle
+            with self.subTest(type(error).__name__), self.assertRaises(type(error)):
+                script.main()
+            self.assertEqual(old, script.METADATA.read_text())
 
     def test_other_platforms_builds_are_added_and_checked_against_their_sha1(self):
         xml = metadata(component("tool", "1", {"tool-1-osx.jar": LISTED}))
