@@ -12,8 +12,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # Only superseded PR runs are cancelled: every commit on main keeps its result.
+  # Only superseded PR runs are cancelled: every commit on main keeps its result. Every other run has a
+  # group of its own: by default GitHub keeps only one waiting run in a group, whatever cancel-in-progress
+  # says. Not grouped by commit, or a release tag's run would have to wait for main's.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -56,6 +58,7 @@ jobs:
       # can stand in for a clean build. Nothing is signed or published here.
       - name: Build the unsigned release APK in a clean clone
         if: github.event_name == 'push'
+        shell: bash # Adds pipefail, so a missing APK fails the sha256sum line.
         run: |
           git clone --quiet "$GITHUB_WORKSPACE" "$RUNNER_TEMP/release"
           cd "$RUNNER_TEMP/release"
