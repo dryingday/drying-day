@@ -114,7 +114,13 @@ jobs:
         env:
           PATH: /usr/bin:/bin
         run: |
-          git() { command git -c core.hooksPath=/dev/null "$@"; }
+          # A fresh .git, since the agent could have left commands to run in the config of the other.
+          export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_WORK_TREE="$PWD"
+          GIT_DIR=$(mktemp -d)
+          export GIT_DIR
+          git init --quiet
+          git fetch --quiet --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git reset --quiet FETCH_HEAD
           mkdir -p build/dependency-updates
           if [ ! -s build/dependency-updates/report.md ]; then
             echo "::error::The agent finished without writing its report."
@@ -226,36 +232,26 @@ jobs:
       - name: Apply the patch
         shell: bash
         run: |
+          # Its own copy, from before the patch.
+          cp scripts/check_dependency_update.py "$RUNNER_TEMP/check.py"
           git apply --index --3way "$RUNNER_TEMP/update/changes.patch"
-          # settings.gradle.kts isn't here: it says which repositories libraries come from.
-          allowed='^(gradle/(libs\.versions\.toml|verification-metadata\.xml|wrapper/gradle-wrapper\.(jar|properties))|gradlew|gradlew\.bat|build\.gradle\.kts|(androidApp|shared)/([^/]+/)*[^/]+\.(kt|gradle\.kts))$'
-          if git diff --cached --no-renames --name-only | grep -vE "$allowed"; then
-            echo "::error::The update changed the files above, which a dependency update may not."
-            exit 1
-          fi
-          if git diff --cached --no-renames --raw | awk '$2 !~ /^(000000|100644|100755)$/ {print; bad=1} END {exit !bad}'; then
-            echo "::error::The update added a link or another special file."
-            exit 1
-          fi
-          # Only the list of files may change, not what Gradle verifies or trusts.
-          settings() { grep -vE '^ *<(/?components|component [^<>]*|/component|artifact [^<>]*|/artifact|sha256 [^<>]*|/sha256)>$' || true; }
-          if [ "$(git show origin/main:gradle/verification-metadata.xml | settings)" != "$(git show :gradle/verification-metadata.xml | settings)" ]; then
-            echo "::error::The update changed the settings in verification-metadata.xml."
-            exit 1
-          fi
+          python3 -I "$RUNNER_TEMP/check.py" > "$RUNNER_TEMP/body.md"
 
       - name: Push the branch
+        id: push
         shell: bash
         run: |
           git config user.name frangipanes-bot
           git config user.email 353692429+frangipanes-bot@users.noreply.github.com
-          trailer="Dependency-Updates-Run"
-          git commit --quiet -m "Weekly dependency updates" -m "$trailer: $GITHUB_RUN_ID"
+          trailer="Dependency-Updates-Tree"
+          git commit --quiet -m "Weekly dependency updates" -m "$trailer: $(git write-tree)"
           old=$(git rev-parse --verify --quiet "origin/$BRANCH" || true)
           if [ -n "$old" ]; then
-            # Fixes to the PR come from the same bot account, so tell them apart by the trailer.
-            if [ -n "$(git log --no-merges --invert-grep --grep="^$trailer: " --format=%h "origin/main..$old")" ]; then
-              echo "::error::$BRANCH has commits this workflow didn't make. Not overwriting them."
+            # Fixes to the PR come from the same bot account. The commit records the files this
+            # workflow pushed, so any later change to the branch shows.
+            if [ "$(git rev-list --count "origin/main..$old")" != 1 ] ||
+              [ "$(git log -1 --format=%B "$old" | sed -n "s/^$trailer: //p")" != "$(git rev-parse "$old^{tree}")" ]; then
+              echo "::error::$BRANCH has changes this workflow didn't make. Not overwriting them."
               exit 1
             fi
             # A push dismisses an approval, so don't push the same thing again.
@@ -265,25 +261,50 @@ jobs:
             fi
           fi
           git push --force-with-lease="$BRANCH:$old" origin "HEAD:refs/heads/$BRANCH"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
 
       - name: Open or update the PR
         shell: bash
+        env:
+          PUSHED: ${{ steps.push.outputs.pushed }}
         run: |
-          head -c 60000 "$RUNNER_TEMP/update/report.md" > "$RUNNER_TEMP/body.md"
+          head -c 60000 "$RUNNER_TEMP/update/report.md" >> "$RUNNER_TEMP/body.md"
           # A fork's branch can have the same name, so skip PRs from forks.
           number=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository \
             --jq 'map(select(.isCrossRepository | not))[0].number // empty')
           if [ -n "$number" ]; then
             gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
+            # The push dismissed any approval, so ask again.
+            if [ "$PUSHED" = true ]; then gh pr edit "$number" --add-reviewer frangipanes; fi
           else
             gh pr create --head "$BRANCH" --base main --title "Weekly dependency updates" \
               --body-file "$RUNNER_TEMP/body.md" --label risk:high --reviewer frangipanes
           fi
 
+  # An older PR could hold a version this run decided against.
+  withdraw-pr:
+    name: Close an outdated PR
+    needs: update
+    if: needs.update.outputs.changed == 'false'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.DEPS_BOT_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Close it
+        shell: bash
+        run: |
+          number=$(gh pr list --head deps/weekly --base main --state open --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not))[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr close "$number" --comment "This week's run found nothing it would update, so this is out of date."
+          fi
+
   # GitHub emails a failed scheduled run to whoever last edited the schedule, which is the bot.
   report-failure:
     name: Report a failure
-    needs: [update, checksums, open-pr]
+    needs: [update, checksums, open-pr, withdraw-pr]
     if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -306,7 +327,7 @@ jobs:
           The agent's report is in the run's summary. If a job was dropped before it started, use
           'Re-run failed jobs'. If an update only fails in the checksums job, hold it back in
           .github/prompts/dependency-updates.md, or it will be tried again next week."
-          number=$(gh issue list --state open --author 'app/github-actions' --json number,title \
+          number=$(gh issue list --state open --author 'github-actions[bot]' --json number,title \
             --jq 'map(select(.title == env.TITLE))[0].number // empty')
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "$body"

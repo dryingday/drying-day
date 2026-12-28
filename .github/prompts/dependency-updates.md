@@ -42,7 +42,9 @@ Where they describe accounts, branches and PRs, this file wins.
   line, or to its stable release. Ignore variants such as `-compat`.
 - Skip a release less than 7 days old, unless it fixes a vulnerability. Work the age out with a
   command, from today's date.
-- Read the release notes of everything you take, for breaking changes and higher SDK requirements.
+- Read the release notes of everything you take, for breaking changes and higher SDK requirements. If a
+  web page won't load, try the project's changelog on `raw.githubusercontent.com`, or
+  `https://api.github.com/repos/OWNER/REPO/releases`.
 - Stay on Kotlin 2.4.x: 2.5.0's iOS compiler doesn't run on Intel Macs. Keep Kotlin, Compose
   Multiplatform and the Android Gradle plugin compatible with each other.
 - No new libraries, no repositories beyond Google Maven and Maven Central, and nothing F-Droid treats
@@ -87,7 +89,8 @@ headings of `.github/pull_request_template.md`:
 
 - **Decisions for the maintainer:** one question, whether to take these updates, with your
   recommendation. Say so here if a vulnerability that ships in the app is being fixed. Name any new
-  version of detekt, ktlint or Spotless as its own question, since it changes the checks.
+  version of detekt, ktlint or Spotless as its own question, since it changes the checks. List here any
+  update whose release notes you couldn't read.
 - **What:** each update as old version, new version, and what matters in its release notes, with a
   link. Vulnerabilities fixed, with their IDs and whether they ship in the app. Vulnerabilities
   that remain. Updates left out, and why.
