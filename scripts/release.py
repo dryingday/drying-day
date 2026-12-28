@@ -120,6 +120,13 @@ def run(cmd, cwd=None, check=True) -> str:
     return done.stdout
 
 
+def require_tools(*names: str) -> None:
+    """Before anything is built, or the password asked for."""
+    missing = [name for name in names if shutil.which(name) is None]
+    if missing:
+        raise ReleaseError(f"not on PATH: {', '.join(missing)}. See docs/releasing.md")
+
+
 def find_zipalign(build_tools: Path) -> Path:
     """The -P 16 check needs zipalign from build-tools 35 or later, which build-tools 34.0.0 (kept for
     apksigner, see docs/releasing.md) lacks. Use the newest sibling directory."""
@@ -199,6 +206,7 @@ def main(argv=None) -> int:
     apksigner = args.build_tools / "apksigner"
     if not apksigner.exists():
         raise ReleaseError(f"{apksigner} not found: install build-tools 34.0.0 with sdkmanager, or pass --build-tools")
+    require_tools("apksigcopier", "gh", "keytool")
     zipalign = find_zipalign(args.build_tools)
     os.environ["PATH"] = f"{args.build_tools}{os.pathsep}{os.environ['PATH']}"  # apksigcopier finds apksigner here
     if not dry and not args.keystore.exists():

@@ -33,7 +33,9 @@ environment variable or in a chat with the agent.
 - **`apksigcopier`**: 1.1.1 on PyPI when this was written (from PyPI's metadata, 2026-11-10). Install it
   into a virtual environment, because the system Python may refuse a system-wide `pip install` (PEP 668):
   `python3 -m venv ~/.venvs/sc && ~/.venvs/sc/bin/pip install apksigcopier`, and put its `bin` on `PATH`.
-- `gh`, logged in as the maintainer, and Temurin 21.
+- `gh`, logged in as the maintainer, Temurin 21, and Python 3.10 or later.
+
+The script stops at the start if `apksigcopier`, `gh` or `keytool` isn't on `PATH`.
 
 None of these is part of the build or CI.
 

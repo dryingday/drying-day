@@ -80,6 +80,15 @@ class SigningPasswordTest(unittest.TestCase):
             self.assertIn(flag, joined)
 
 
+class ToolsTest(unittest.TestCase):
+    def test_a_missing_tool_stops_the_release_and_only_it_is_named(self):
+        with mock.patch.object(rel.shutil, "which", lambda name: None if name == "apksigcopier" else f"/bin/{name}"):
+            rel.require_tools("gh")
+            with self.assertRaises(rel.ReleaseError) as cm:
+                rel.require_tools("apksigcopier", "gh")
+        self.assertTrue(str(cm.exception).startswith("not on PATH: apksigcopier. "))
+
+
 class FastlaneLimitsTest(unittest.TestCase):
     """F-Droid's limits, checked for every file that exists."""
 
