@@ -8,6 +8,8 @@ on:
   schedule:
     - cron: '42 4 * * 1' # Mondays, 04:42 UTC. GitHub only runs schedules from main.
   workflow_dispatch:
+  push: # TEMPORARY, for testing
+    branches: [ci/weekly-dependency-updates]
 
 permissions:
   contents: read
