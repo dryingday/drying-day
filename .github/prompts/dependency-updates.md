@@ -53,10 +53,10 @@ Where they describe accounts, branches and PRs, this file wins.
 
 - For Gradle, run `./gradlew wrapper --gradle-version X --gradle-distribution-sha256-sum Y` twice, with
   the published checksum. Keep the other settings in `gradle-wrapper.properties`.
-- After the version changes, run `python3 scripts/update-verification-metadata.py`. It's normally run
-  on a Mac and this is Linux, so read the diff closely. AAPT2 for Linux, macOS and Windows, and
-  `kotlin-native-prebuilt` for both Mac architectures, must still be listed, and nothing unrelated to
-  the updates may have gone. Extra Linux entries for Kotlin/Native are fine.
+- After the version changes, run `python3 scripts/update-verification-metadata.py`, so the build accepts
+  the new files. This is Linux, so its list lacks the iOS entries, which is expected. Leave the file as
+  the script wrote it: a later job on a Mac makes the real one from your version changes, and compiles
+  the iOS targets. Say in the report that the checksums come from that job.
 - If the script says the checksum of an existing file changed, stop. Put everything back with
   `git checkout -- .` and make that the first line of the report: it could be a supply-chain attack.
 - If the script can't finish on Linux, don't edit its file by hand. Put everything back and report why.
