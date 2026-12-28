@@ -20,7 +20,8 @@ CATALOGUE = "gradle/libs.versions.toml"
 METADATA = "gradle/verification-metadata.xml"
 WRAPPER = "gradle/wrapper/gradle-wrapper.properties"
 
-VERSION_LINE = re.compile(r'([a-z][\w-]*) = "[0-9][\w.+-]*"')
+# Not "3.+", which Gradle reads as whatever is newest.
+VERSION_LINE = re.compile(r'([a-z][\w-]*) = "[0-9][\w.+-]*(?<!\+)"')
 GRADLE_URL = re.compile(r"distributionUrl=https\\://(services\.gradle\.org/distributions/gradle-[0-9][\w.-]*-bin\.zip)")
 GRADLE_SHA = re.compile(r"distributionSha256Sum=([0-9a-f]{64})")
 
@@ -118,7 +119,8 @@ def metadata_problems(old, new):
         for key in sorted(old_listed.keys() & new_listed.keys())
         if old_listed[key] != new_listed[key]
     ]
-    if old_settings != new_settings:
+    # The raw text too: Gradle reads " true " as false, which parsing it here would hide.
+    if old_settings != new_settings or old.partition("<components>")[0] != new.partition("<components>")[0]:
         found.append(f"{METADATA}: its settings changed, not only the list of files")
     return found
 

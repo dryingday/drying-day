@@ -46,6 +46,7 @@ class CatalogueTest(unittest.TestCase):
     def test_anything_else_is_refused(self):
         for new in (TOML.replace("26", "28"), TOML.replace("io.ktor:k", "evil:k"), TOML + "x\n",
                     TOML.replace('"3.6.1"', '"3.6.+"\nevil = "1"'), TOML.replace('ktor = "3.6.1"', 'evil = "3.6.1"'),
+                    TOML.replace("3.6.1", "3.+"), TOML.replace("3.6.1", "3.6.+"),
                     TOML.replace('"3.6.1"', '"latest.release"'), TOML.replace('"3.6.1"', '{ strictly = "1" }')):
             self.assertNotEqual([], check.catalogue_problems(TOML, new), new)
 
@@ -87,6 +88,7 @@ class MetadataTest(unittest.TestCase):
 
     def test_changed_settings_are_refused(self):
         for old, new in (("<verify-metadata>true", "<verify-metadata>false"), ("sources[.]jar", "jar"),
+                         (">true<", "> true <"), (">true<", ">tr<?x y?>ue<"), (">true<", ">&#116;rue<"),
                          ("      </trusted-artifacts>", '<trust group="x"/></trusted-artifacts>'),
                          ("   </components>", '</components><configuration/>'),
                          (ENTRY, ENTRY + '<trust group="x"/>'), (ENTRY, ENTRY + "<!-- x -->"), ("</components>", "")):
