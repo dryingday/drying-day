@@ -1,8 +1,8 @@
 name: Dependency updates
 
-# Once a week an agent updates the dependencies and proves the build still works. The result is a
-# PR from the bot account, which the maintainer approves like any other high PR. Nothing here can
-# approve, merge, sign or release.
+# Once a week an agent finds newer versions of the dependencies and proves the build works with them.
+# Only version numbers and checksums reach the PR, which comes from the bot account and which the
+# maintainer approves like any other high PR. Nothing here can approve, merge, sign or release.
 
 on:
   schedule:
@@ -17,10 +17,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # One update at a time: while the last one is open, there's nothing to add until it's decided.
+  waiting:
+    name: Look for an open update
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      number: ${{ steps.find.outputs.number }}
+    steps:
+      - id: find
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          number=$(gh pr list --base main --state open --limit 200 --json number,headRefName,isCrossRepository \
+            --jq 'map(select((.isCrossRepository | not) and (.headRefName | startswith("deps/"))))[0].number // empty')
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          if [ -n "$number" ]; then echo "PR $number is still open, so no update this week." >> "$GITHUB_STEP_SUMMARY"; fi
+
   # Runs the agent, which reads release notes from the web, so it's given nothing worth stealing
   # beyond its own Claude token: GitHub access is read-only, and its work leaves as a patch.
   update:
     name: Update and build
+    needs: waiting
+    if: needs.waiting.outputs.number == ''
     runs-on: ubuntu-26.04
     timeout-minutes: 150
     env:
@@ -93,6 +116,7 @@ jobs:
       # The action hides the session, since command output could hold secrets. The commands
       # themselves and the last message are enough to see what went wrong.
       - name: Show what the agent did
+        continue-on-error: true
         if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
         shell: bash
         env:
@@ -101,7 +125,7 @@ jobs:
         run: |
           echo "Commands:"
           jq -r '.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and .name == "Bash")
-            | "  " + (.input.command | gsub("\\s+"; " ") | .[0:300])' "$SESSION"
+            | "  " + (.input.command // "" | tostring | gsub("\\s+"; " ") | .[0:300])' "$SESSION"
           echo "Refused:"
           jq -r '.[] | select(.type == "result") | .permission_denials[]?
             | "  " + .tool_name + " " + (.tool_input | tostring | .[0:300])' "$SESSION"
@@ -212,12 +236,10 @@ jobs:
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ secrets.DEPS_BOT_TOKEN }}
-      BRANCH: deps/weekly
+      BRANCH: deps/${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
-          fetch-depth: 0
           token: ${{ secrets.DEPS_BOT_TOKEN }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -234,77 +256,24 @@ jobs:
         run: |
           # Its own copy, from before the patch.
           cp scripts/check_dependency_update.py "$RUNNER_TEMP/check.py"
-          git apply --index --3way "$RUNNER_TEMP/update/changes.patch"
-          python3 -I "$RUNNER_TEMP/check.py" > "$RUNNER_TEMP/body.md"
+          git apply --index "$RUNNER_TEMP/update/changes.patch"
+          python3 -I "$RUNNER_TEMP/check.py"
 
-      - name: Push the branch
-        id: push
+      - name: Open the PR
         shell: bash
         run: |
           git config user.name frangipanes-bot
           git config user.email 353692429+frangipanes-bot@users.noreply.github.com
-          trailer="Dependency-Updates-Tree"
-          git commit --quiet -m "Weekly dependency updates" -m "$trailer: $(git write-tree)"
-          old=$(git rev-parse --verify --quiet "origin/$BRANCH" || true)
-          if [ -n "$old" ]; then
-            # Fixes to the PR come from the same bot account. The commit records the files this
-            # workflow pushed, so any later change to the branch shows.
-            if [ "$(git rev-list --count "origin/main..$old")" != 1 ] ||
-              [ "$(git log -1 --format=%B "$old" | sed -n "s/^$trailer: //p")" != "$(git rev-parse "$old^{tree}")" ]; then
-              echo "::error::$BRANCH has changes this workflow didn't make. Not overwriting them."
-              exit 1
-            fi
-            # A push dismisses an approval, so don't push the same thing again.
-            if git diff --quiet "$old" HEAD && [ "$(git merge-base "$old" origin/main)" = "$(git rev-parse origin/main)" ]; then
-              echo "$BRANCH already has these changes."
-              exit 0
-            fi
-          fi
-          git push --force-with-lease="$BRANCH:$old" origin "HEAD:refs/heads/$BRANCH"
-          echo "pushed=true" >> "$GITHUB_OUTPUT"
-
-      - name: Open or update the PR
-        shell: bash
-        env:
-          PUSHED: ${{ steps.push.outputs.pushed }}
-        run: |
-          head -c 60000 "$RUNNER_TEMP/update/report.md" >> "$RUNNER_TEMP/body.md"
-          # A fork's branch can have the same name, so skip PRs from forks.
-          number=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository \
-            --jq 'map(select(.isCrossRepository | not))[0].number // empty')
-          if [ -n "$number" ]; then
-            gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
-            # The push dismissed any approval, so ask again.
-            if [ "$PUSHED" = true ]; then gh pr edit "$number" --add-reviewer frangipanes; fi
-          else
-            gh pr create --head "$BRANCH" --base main --title "Weekly dependency updates" \
-              --body-file "$RUNNER_TEMP/body.md" --label risk:high --reviewer frangipanes
-          fi
-
-  # An older PR could hold a version this run decided against.
-  withdraw-pr:
-    name: Close an outdated PR
-    needs: update
-    if: needs.update.outputs.changed == 'false'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    env:
-      GH_TOKEN: ${{ secrets.DEPS_BOT_TOKEN }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - name: Close it
-        shell: bash
-        run: |
-          number=$(gh pr list --head deps/weekly --base main --state open --json number,isCrossRepository \
-            --jq 'map(select(.isCrossRepository | not))[0].number // empty')
-          if [ -n "$number" ]; then
-            gh pr close "$number" --comment "This week's run found nothing it would update, so this is out of date."
-          fi
+          git commit --quiet -m "Weekly dependency updates"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          head -c 60000 "$RUNNER_TEMP/update/report.md" > "$RUNNER_TEMP/body.md"
+          gh pr create --head "$BRANCH" --base main --title "Weekly dependency updates" \
+            --body-file "$RUNNER_TEMP/body.md" --label risk:high --reviewer frangipanes
 
   # GitHub emails a failed scheduled run to whoever last edited the schedule, which is the bot.
   report-failure:
     name: Report a failure
-    needs: [update, checksums, open-pr, withdraw-pr]
+    needs: [waiting, update, checksums, open-pr]
     if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5

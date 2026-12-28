@@ -47,8 +47,10 @@ The script also hashes the builds other machines need: AAPT2 for Linux, macOS an
 and F-Droid's build server keep working, and Kotlin/Native for both Mac architectures.
 
 Every Monday [a workflow](.github/workflows/dependency-updates.yml) checks for newer versions and
-known vulnerabilities. An agent makes the updates, and the bot account opens them as one PR on
-`deps/weekly`, for the maintainer to approve. GitHub Actions' own versions aren't covered.
+known vulnerabilities. An agent tries the updates, and the bot account opens them as one PR for the
+maintainer to approve, holding only version numbers and checksums. Updates that need code changes are
+listed there and done by hand, and GitHub Actions' own versions aren't covered. While one of these PRs
+is open, the next run is skipped.
 
 ## Pull requests
 

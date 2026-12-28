@@ -19,9 +19,11 @@ Where they describe accounts, branches and PRs, this file wins.
 
 ## Limits
 
-- Change only `gradle/libs.versions.toml`, `gradle/verification-metadata.xml`, the Gradle wrapper,
-  `build.gradle.kts` files, and Kotlin code an update breaks. The later job refuses anything else,
-  `settings.gradle.kts` included.
+- Change only library and plugin versions in `gradle/libs.versions.toml`, the version and checksum of
+  Gradle in `gradle/wrapper/gradle-wrapper.properties`, and what the checksum script writes to
+  `gradle/verification-metadata.xml`. The later job refuses anything else, however small.
+- If an update needs a change to code, tests, build scripts or settings, put it back, and report what it
+  needs. That becomes its own PR.
 - Never weaken or delete a test, loosen a lint rule, add a baseline or suppression, or widen or
   switch off dependency verification.
 - Never change the app's version, `minSdk`, `targetSdk`, `compileSdk`, a permission, or what the
@@ -48,13 +50,12 @@ Where they describe accounts, branches and PRs, this file wins.
 - Stay on Kotlin 2.4.x: 2.5.0's iOS compiler doesn't run on Intel Macs. Keep Kotlin, Compose
   Multiplatform and the Android Gradle plugin compatible with each other.
 - No new libraries, no repositories beyond Google Maven and Maven Central, and nothing F-Droid treats
-  as non-free. A version constraint on an indirect dependency the app already ships is allowed, when
-  that's the only way to fix a vulnerability in it.
+  as non-free.
 
 ## Make the changes
 
-- For Gradle, run `./gradlew wrapper --gradle-version X --gradle-distribution-sha256-sum Y` twice, with
-  the published checksum. Keep the other settings in `gradle-wrapper.properties`.
+- For Gradle, edit `distributionUrl` and `distributionSha256Sum` by hand, with the published checksum.
+  Don't run the `wrapper` task, which rewrites other files.
 - After the version changes, run `python3 scripts/update-verification-metadata.py`, so the build accepts
   the new files. This is Linux, so its list lacks the iOS entries, which is expected. Leave the file as
   the script wrote it: a later job on a Mac makes the real one from your version changes, and compiles
@@ -66,8 +67,6 @@ Where they describe accounts, branches and PRs, this file wins.
   put everything back, report why, and leave the status `incomplete`. Don't edit its file by hand.
 - Once the script has finished, query OSV again for every component now listed, since updates bring in
   new indirect dependencies. Leave out an update that adds a vulnerability to something that ships.
-- Fix code an update breaks with the smallest change that keeps the behaviour the same. If an update
-  won't work with reasonable effort, leave it out, keep the rest, and say why.
 
 ## Verify
 

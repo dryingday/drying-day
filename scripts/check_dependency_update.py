@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Check what the weekly dependency update changed, before it becomes a PR.
+"""Check that the weekly dependency update changed version numbers and nothing else.
 
 The changes come from an agent, and from builds that ran new versions of plugins, so nothing they
-say about themselves is trusted. This compares the staged changes with HEAD and refuses anything a
-dependency update has no business changing. Changes to tests are allowed, since an update can break
-one, but they're printed so that the PR can open with them.
+say about themselves is trusted. This compares the staged changes with HEAD and allows only:
+- different versions in the catalogue, but not the Android SDK levels;
+- a different Gradle version, with the checksum Gradle publishes for it;
+- files added to or dropped from the checksum list. A file on both lists keeps its checksum.
 
 Used by .github/workflows/dependency-updates.yml, which runs its own copy from main.
 """
@@ -12,88 +13,124 @@ Used by .github/workflows/dependency-updates.yml, which runs its own copy from m
 import re
 import subprocess
 import sys
+import urllib.request
+import xml.etree.ElementTree as ET
 
-METADATA = "gradle/verification-metadata.xml"
 CATALOGUE = "gradle/libs.versions.toml"
-# settings.gradle.kts isn't here: it says which repositories libraries come from.
-ALLOWED = re.compile(
-    r"gradle/(libs\.versions\.toml|verification-metadata\.xml|wrapper/gradle-wrapper\.(jar|properties))"
-    r"|gradlew|gradlew\.bat|build\.gradle\.kts"
-    r"|(androidApp|shared)/([^/]+/)*[^/]+\.(kt|gradle\.kts)"
-)
-TEST = re.compile(r"(^|/)([a-z]\w*Test|test|androidTest)/")
-FILE_LIST_LINE = re.compile(
-    r" *<(/?components|component [^<>]*|/component|artifact [^<>]*|/artifact|sha256 [^<>]*|/sha256)>"
-)
+METADATA = "gradle/verification-metadata.xml"
+WRAPPER = "gradle/wrapper/gradle-wrapper.properties"
+
+VERSION_LINE = re.compile(r'([a-z][\w-]*) = "[0-9][\w.+-]*"')
+GRADLE_URL = re.compile(r"distributionUrl=https\\://(services\.gradle\.org/distributions/gradle-[0-9][\w.-]*-bin\.zip)")
+GRADLE_SHA = re.compile(r"distributionSha256Sum=([0-9a-f]{64})")
 
 
 def git(*args):
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
 
 
-def changes():
-    """(mode, status, path) for each staged file."""
+def changed_files():
+    """(old mode, new mode, status, path) for each staged file."""
     fields = git("diff", "--cached", "--no-renames", "--no-ext-diff", "--raw", "-z", "HEAD").split("\0")
-    return [(info.split()[1], info.split()[4], path) for info, path in zip(fields[::2], fields[1::2])]
+    return [(*info.lstrip(":").split()[:2], info.split()[4], path) for info, path in zip(fields[::2], fields[1::2])]
 
 
-def metadata_settings(xml):
-    """Everything but the list of files: what Gradle verifies, and what it trusts without checking."""
-    return [line for line in xml.splitlines() if not FILE_LIST_LINE.fullmatch(line)]
+def file_problems(changed):
+    return [
+        f"{path}: only version numbers and checksums may change"
+        for old_mode, new_mode, status, path in changed
+        if path not in (CATALOGUE, METADATA, WRAPPER) or status != "M" or old_mode != new_mode
+    ]
 
 
-def checksums(xml):
-    found, component, artifact = {}, None, None
-    for line in xml.splitlines():
-        if m := re.search(r'<component group="([^"]*)" name="([^"]*)" version="([^"]*)"', line):
-            component = ":".join(m.groups())
-        elif m := re.search(r'<artifact name="([^"]*)"', line):
-            artifact = m.group(1)
-        elif m := re.search(r'<sha256 value="([^"]*)"', line):
-            found.setdefault((component, artifact), set()).add(m.group(1))
+def changed_lines(old, new):
+    """Pairs of differing lines, or None if lines were added or removed."""
+    old, new = old.split("\n"), new.split("\n")
+    return None if len(old) != len(new) else [(a, b) for a, b in zip(old, new) if a != b]
+
+
+def catalogue_problems(old, new):
+    pairs = changed_lines(old, new)
+    if pairs is None:
+        return [f"{CATALOGUE}: lines were added or removed"]
+    found = []
+    for a, b in pairs:
+        before, after = VERSION_LINE.fullmatch(a), VERSION_LINE.fullmatch(b)
+        if not (before and after and before[1] == after[1]) or re.fullmatch(r"android-\w*Sdk", before[1]):
+            found.append(f"{CATALOGUE}: {b!r} isn't a change to a library's version")
     return found
 
 
-def sdk_levels(toml):
-    return sorted(line.strip() for line in toml.splitlines() if re.match(r"\s*android-\w*Sdk\b", line))
+def published_checksum(url):
+    with urllib.request.urlopen(f"https://{url}.sha256", timeout=60) as response:
+        return response.read().decode().strip()
 
 
-def problems(changed, old_xml, new_xml, old_toml, new_toml):
-    found = []
-    for mode, status, path in changed:
-        if not ALLOWED.fullmatch(path):
-            found.append(f"{path}: not a file a dependency update may change")
-        elif mode not in ("000000", "100644", "100755"):
-            found.append(f"{path}: a link or another special file")
-        elif status == "D":
-            found.append(f"{path}: deleted")
-    if metadata_settings(old_xml) != metadata_settings(new_xml):
+def wrapper_problems(old, new, published=published_checksum):
+    if old == new:
+        return []
+    pairs = changed_lines(old, new)
+    if pairs is None or any(
+        not (pattern.fullmatch(a) and pattern.fullmatch(b))
+        for a, b in pairs
+        for pattern in [GRADLE_URL if a.startswith("distributionUrl=") else GRADLE_SHA]
+    ):
+        return [f"{WRAPPER}: more than Gradle's version and checksum changed"]
+    urls = [m[1] for line in new.split("\n") if (m := GRADLE_URL.fullmatch(line))]
+    sums = [m[1] for line in new.split("\n") if (m := GRADLE_SHA.fullmatch(line))]
+    if len(urls) != 1 or len(sums) != 1 or published(urls[0]) != sums[0]:
+        return [f"{WRAPPER}: the checksum isn't the one Gradle publishes"]
+    return []
+
+
+def read_metadata(text):
+    """The settings, and the checksum of each listed file. Raises ValueError on anything unusual."""
+    if "<!" in text:
+        raise ValueError("it has a comment or a declaration")
+    root = ET.fromstring(text)
+    tags = [child.tag.split("}")[-1] for child in root]
+    if tags != ["configuration", "components"]:
+        raise ValueError(f"it has the sections {tags}")
+    listed = {}
+    for component in root[1]:
+        if component.tag.split("}")[-1] != "component" or set(component.attrib) != {"group", "name", "version"}:
+            raise ValueError("it has an unusual component")
+        key = tuple(component.get(name) for name in ("group", "name", "version"))
+        for artifact in component:
+            sums = [(s.tag.split("}")[-1], set(s.attrib), len(s)) for s in artifact]
+            if (artifact.tag.split("}")[-1] != "artifact" or set(artifact.attrib) != {"name"}
+                    or sums != [("sha256", {"value", "origin"}, 0)]):
+                raise ValueError(f"it has an unusual entry in {':'.join(key)}")
+            if (*key, artifact.get("name")) in listed:
+                raise ValueError(f"it lists {artifact.get('name')} twice")
+            listed[(*key, artifact.get("name"))] = artifact[0].get("value")
+    return (root.tag, dict(root.attrib), ET.canonicalize(ET.tostring(root[0]), strip_text=True)), listed
+
+
+def metadata_problems(old, new):
+    old_settings, old_listed = read_metadata(old)
+    try:
+        new_settings, new_listed = read_metadata(new)
+    except (ValueError, ET.ParseError) as error:
+        return [f"{METADATA}: {error}"]
+    found = [
+        f"{METADATA}: the checksum of {' '.join(key)} changed"
+        for key in sorted(old_listed.keys() & new_listed.keys())
+        if old_listed[key] != new_listed[key]
+    ]
+    if old_settings != new_settings:
         found.append(f"{METADATA}: its settings changed, not only the list of files")
-    old, new = checksums(old_xml), checksums(new_xml)
-    for key in sorted(old.keys() & new.keys()):
-        if old[key] != new[key]:
-            found.append(f"{METADATA}: the checksum of {key[0]} {key[1]} changed")
-    if sdk_levels(old_toml) != sdk_levels(new_toml):
-        found.append(f"{CATALOGUE}: an Android SDK level changed")
     return found
 
 
 def main():
-    changed = changes()
-    found = problems(
-        changed,
-        git("show", f"HEAD:{METADATA}"), git("show", f":{METADATA}"),
-        git("show", f"HEAD:{CATALOGUE}"), git("show", f":{CATALOGUE}"),
-    )
+    found = file_problems(changed_files())
+    if not found:
+        for path, check in ((CATALOGUE, catalogue_problems), (WRAPPER, wrapper_problems), (METADATA, metadata_problems)):
+            found += check(git("show", f"HEAD:{path}"), git("show", f":{path}"))
     for problem in found:
-        print(f"::error::{problem}", file=sys.stderr)
-    if found:
-        return 1
-    tests = [path for _, _, path in changed if TEST.search(path)]
-    if tests:
-        print("> **This update changes tests**, which the workflow found by itself:")
-        print("\n".join(f"> - `{path}`" for path in tests) + "\n")
-    return 0
+        print(f"::error::{problem}")
+    return 1 if found else 0
 
 
 if __name__ == "__main__":
