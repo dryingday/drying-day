@@ -14,7 +14,7 @@ the foreground and wait for it. Don't finish while something is still running, a
 `./gradlew clean`, which would delete them.
 
 Read first: `CLAUDE.md`, `docs/review-policy.md`, `REVIEW.md`, `CONTRIBUTING.md`,
-`gradle/libs.versions.toml` with its comments, and `scripts/update-verification-metadata.py`.
+`gradle/libs.versions.toml` and `scripts/update-verification-metadata.py`.
 Where they describe accounts, branches and PRs, this file wins.
 
 ## Limits
@@ -46,8 +46,8 @@ Where they describe accounts, branches and PRs, this file wins.
 - Stay on Kotlin 2.4.x: 2.5.0's iOS compiler doesn't run on Intel Macs. Keep Kotlin, Compose
   Multiplatform and the Android Gradle plugin compatible with each other.
 - No new libraries, no repositories beyond Google Maven and Maven Central, and nothing F-Droid treats
-  as non-free. The one exception is a version constraint on an indirect dependency, when that's the
-  only way to fix a vulnerability in something that ships.
+  as non-free. A version constraint on an indirect dependency the app already ships is allowed, when
+  that's the only way to fix a vulnerability in it.
 
 ## Make the changes
 
@@ -58,8 +58,12 @@ Where they describe accounts, branches and PRs, this file wins.
   the script wrote it: a later job on a Mac makes the real one from your version changes, and compiles
   the iOS targets. Say in the report that the checksums come from that job.
 - If the script says the checksum of an existing file changed, stop. Put everything back with
-  `git checkout -- .` and make that the first line of the report: it could be a supply-chain attack.
-- If the script can't finish on Linux, don't edit its file by hand. Put everything back and report why.
+  `git checkout -- .`, make that the first line of the report, and leave the status `incomplete`: it
+  could be a supply-chain attack.
+- If the script can't finish, find the update that causes it and leave that one out. If nothing helps,
+  put everything back, report why, and leave the status `incomplete`. Don't edit its file by hand.
+- Once the script has finished, query OSV again for every component now listed, since updates bring in
+  new indirect dependencies. Leave out an update that adds a vulnerability to something that ships.
 - Fix code an update breaks with the smallest change that keeps the behaviour the same. If an update
   won't work with reasonable effort, leave it out, keep the rest, and say why.
 
@@ -82,7 +86,8 @@ Always write `build/dependency-updates/report.md`, in plain words, even if nothi
 headings of `.github/pull_request_template.md`:
 
 - **Decisions for the maintainer:** one question, whether to take these updates, with your
-  recommendation. Say so here if a vulnerability that ships in the app is being fixed.
+  recommendation. Say so here if a vulnerability that ships in the app is being fixed. Name any new
+  version of detekt, ktlint or Spotless as its own question, since it changes the checks.
 - **What:** each update as old version, new version, and what matters in its release notes, with a
   link. Vulnerabilities fixed, with their IDs and whether they ship in the app. Vulnerabilities
   that remain. Updates left out, and why.
@@ -94,6 +99,8 @@ headings of `.github/pull_request_template.md`:
 Last, write `build/dependency-updates/status.txt` with one word:
 
 - `complete` if you queried OSV for every component, checked every version against its repository, and,
-  if anything changed, the script and both verify commands passed on the final state. Finding nothing to
-  update is still `complete`.
-- `incomplete` if any of that couldn't run or didn't pass. The run then fails, so the maintainer sees it.
+  if anything changed, the second OSV query, the script and both verify commands passed on the final
+  state. Finding nothing to update is still `complete`.
+- `incomplete` if any of that couldn't run or didn't pass, if an existing checksum changed, or if you
+  changed nothing and a vulnerability remains in something that ships. The run then fails and opens an
+  issue, so the maintainer sees it.
