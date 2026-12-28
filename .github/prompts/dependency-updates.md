@@ -38,13 +38,15 @@ Where they describe accounts, branches and PRs, this file wins.
   and build-only dependencies too. For each hit, find out whether the library ships in the app
   (the release runtime classpath) or only runs in the build, and what fixes it.
 - **Versions:** check every version in the catalogue against `maven-metadata.xml` on
-  `repo1.maven.org` or `dl.google.com/android/maven2`, never from memory. Check Gradle at
-  `https://services.gradle.org/versions/current`.
+  `repo1.maven.org` or `dl.google.com/android/maven2`, never from memory. Read the whole list of
+  versions: `<latest>` and `<release>` often name a pre-release, which hides a newer stable one such as
+  a patch release. Check Gradle at `https://services.gradle.org/versions/current`.
 - Take stable releases only. A library already on a pre-release may move to a newer one of the same
   line, or to its stable release. Ignore variants such as `-compat`.
 - Skip a release less than 7 days old, unless it fixes a vulnerability. Work the age out with a
   command, from today's date.
-- Read the release notes of everything you take, for breaking changes and higher SDK requirements. If a
+- Read the release notes of each version you change in the catalogue, and of Gradle, for breaking
+  changes and higher SDK requirements. Indirect dependencies that move with them don't need it. If a
   web page won't load, try the project's changelog on `raw.githubusercontent.com`, or
   `https://api.github.com/repos/OWNER/REPO/releases`. Leave out an update whose notes you can't read,
   unless it fixes a vulnerability.
@@ -95,7 +97,8 @@ headings of `.github/pull_request_template.md`:
   update you took without being able to read its release notes.
 - **What:** each update as old version, new version, and what matters in its release notes, with a
   link. Vulnerabilities fixed, with their IDs and whether they ship in the app. Vulnerabilities
-  that remain. Updates left out, and why.
+  that remain. Updates left out, and why. A table of every version in the catalogue: the current
+  one, the newest stable one, and whether you took it.
 - **Evidence:** the commands you ran and their results. Say that nothing was tried on a device or
   emulator, and name the screens worth trying before a release.
 - **Review rounds:** every finding and what happened to it.
@@ -104,9 +107,9 @@ headings of `.github/pull_request_template.md`:
 Last, write `build/dependency-updates/status.txt` with one word:
 
 - `complete` if you queried OSV for every component, checked every version against its repository, and,
-  if anything changed, you read the release notes of each update as above, and the second OSV query, the
-  script and both verify commands passed on the final state. Finding nothing to update is still
-  `complete`.
+  if anything changed, you read the release notes "Find updates" asks for (or listed a vulnerability fix
+  whose notes wouldn't load), and the second OSV query, the script and both verify commands passed on the
+  final state. Finding nothing to update is still `complete`.
 - `incomplete` if any of that couldn't run or didn't pass, if an existing checksum changed, or if you
   changed nothing and a vulnerability remains in something that ships. The run then fails and opens an
   issue, so the maintainer sees it.
