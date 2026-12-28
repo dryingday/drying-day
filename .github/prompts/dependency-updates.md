@@ -35,7 +35,9 @@ Where they describe accounts, branches and PRs, this file wins.
   `https://services.gradle.org/versions/current`.
 - Take stable releases only. A library already on a pre-release may move to a newer one of the same
   line, or to its stable release. Ignore variants such as `-compat`.
-- Skip a release less than 7 days old, unless it fixes a vulnerability.
+- Skip a release less than 7 days old, unless it fixes a vulnerability. Work the age out with a
+  command, from today's date.
+- Read the release notes of everything you take, for breaking changes and higher SDK requirements.
 - Stay on Kotlin 2.4.x: 2.5.0's iOS compiler doesn't run on Intel Macs. Keep Kotlin, Compose
   Multiplatform and the Android Gradle plugin compatible with each other.
 - No new libraries, no repositories beyond Google Maven and Maven Central, and nothing F-Droid treats

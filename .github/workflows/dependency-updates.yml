@@ -66,6 +66,15 @@ jobs:
           fi
           bwrap --ro-bind / / --proc /proc --dev /dev --unshare-pid true
 
+      # The sandbox leaves a .git/commondir that Spotless can't read. Naming the line endings stops
+      # Spotless opening .git at all. https://github.com/anthropics/claude-code/issues/105401
+      - name: Work around a sandbox bug that breaks Spotless
+        shell: bash
+        run: |
+          mkdir -p ~/.gradle/init.d
+          echo "allprojects { plugins.withId('com.diffplug.spotless') { spotless { lineEndings = 'UNIX' } } }" \
+            > ~/.gradle/init.d/spotless-line-endings.gradle
+
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
