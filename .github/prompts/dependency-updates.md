@@ -83,3 +83,10 @@ headings of `.github/pull_request_template.md`:
   emulator, and name the screens worth trying before a release.
 - **Review rounds:** every finding and what happened to it.
 - **Risk tier:** high, because version changes are the maintainer's decision.
+
+Last, write `build/dependency-updates/status.txt` with one word:
+
+- `complete` if you queried OSV for every component, checked every version against its repository, and,
+  if anything changed, the script and both verify commands passed on the final state. Finding nothing to
+  update is still `complete`.
+- `incomplete` if any of that couldn't run or didn't pass. The run then fails, so the maintainer sees it.

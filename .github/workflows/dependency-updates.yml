@@ -28,6 +28,9 @@ jobs:
     env:
       # Keeps the Claude token out of the environment of the commands the agent runs.
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1'
+      # Builds take longer than the agent's usual limits: 20 minutes by default, 45 at most.
+      BASH_DEFAULT_TIMEOUT_MS: '1200000'
+      BASH_MAX_TIMEOUT_MS: '2700000'
     outputs:
       changed: ${{ steps.patch.outputs.changed }}
     steps:
@@ -50,6 +53,18 @@ jobs:
       # If main is already broken, stop: no update could be told apart from the breakage.
       - name: Check main before changing anything
         run: ./gradlew check assembleDebug assembleRelease
+
+      # Keeping the token from the agent's commands needs this sandbox. Without it none of them run.
+      # The action installs it the same way, but only for a setting this workflow doesn't use.
+      - name: Install the sandbox
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap socat
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          bwrap --ro-bind / / --proc /proc --dev /dev --unshare-pid true
 
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
@@ -84,6 +99,17 @@ jobs:
             build/dependency-updates/report.md
           retention-days: 14
           if-no-files-found: error
+
+      # An agent that couldn't check anything still finishes normally, which would look like a week
+      # with nothing to update.
+      - name: Fail if any check didn't run
+        shell: bash
+        run: |
+          status=$(cat build/dependency-updates/status.txt 2>/dev/null || true)
+          if [ "$status" != complete ]; then
+            echo "::error::The agent couldn't finish its checks. See the report in the run summary."
+            exit 1
+          fi
 
   # Holds the bot's token, so it runs no code from the patch: it only commits it.
   open-pr:
