@@ -23,6 +23,7 @@ jobs:
   # beyond its own Claude token: GitHub access is read-only, and its work leaves as a patch.
   update:
     name: Update and build
+    if: github.event_name != 'pull_request' # TEMPORARY
     runs-on: ubuntu-26.04
     timeout-minutes: 150
     env:
@@ -147,7 +148,8 @@ jobs:
   checksums:
     name: Regenerate the checksums
     needs: update
-    if: needs.update.outputs.changed == 'true'
+    if: ${{ !cancelled() }} # TEMPORARY
+    permissions: { contents: read, actions: read } # TEMPORARY
     runs-on: macos-26-intel # GitHub often runs short of its arm64 Macs, and drops the job.
     timeout-minutes: 90
     steps:
@@ -159,6 +161,8 @@ jobs:
         with:
           name: agent-changes
           path: ${{ runner.temp }}/update
+          run-id: 52274692476 # TEMPORARY
+          github-token: ${{ github.token }} # TEMPORARY
 
       # Before setup-gradle, which checks that the Gradle wrapper is a published one.
       - name: Apply the agent's changes
@@ -194,7 +198,7 @@ jobs:
   open-pr:
     name: Open the PR
     needs: [update, checksums]
-    if: needs.update.outputs.changed == 'true'
+    if: ${{ !cancelled() && needs.checksums.result == 'success' }} # TEMPORARY
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     env:
