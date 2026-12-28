@@ -46,6 +46,10 @@ git diff gradle/verification-metadata.xml
 The script also hashes the builds other machines need: AAPT2 for Linux, macOS and Windows, so CI
 and F-Droid's build server keep working, and Kotlin/Native for both Mac architectures.
 
+Every Monday [a workflow](.github/workflows/dependency-updates.yml) checks for newer versions and
+known vulnerabilities. An agent makes the updates, and the bot account opens them as one PR on
+`deps/weekly`, for the maintainer to approve. GitHub Actions' own versions aren't covered.
+
 ## Pull requests
 
 - Keep each PR small, about ten minutes to review.
