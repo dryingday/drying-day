@@ -150,11 +150,15 @@ jobs:
             echo "::error::The agent finished without writing its report."
             exit 1
           fi
-          git add --all
-          # Against the commit checked out, so anything the agent committed is included. The checksums
-          # are left out, since only a Mac can list them all.
-          git diff --cached --binary --full-index "$GITHUB_SHA" -- . ':(exclude)gradle/verification-metadata.xml' \
-            > build/dependency-updates/changes.patch
+          # Only the versions. New files are ignored, since the sandbox leaves empty ones behind. The
+          # checksums are left out, since only a Mac can list them all.
+          git add gradle/libs.versions.toml gradle/wrapper/gradle-wrapper.properties
+          others=$(git diff --name-only -- . ':(exclude)gradle/verification-metadata.xml')
+          if [ -n "$others" ]; then
+            echo "::error::The agent changed files it shouldn't: ${others//$'\n'/, }"
+            exit 1
+          fi
+          git diff --cached --binary --full-index "$GITHUB_SHA" > build/dependency-updates/changes.patch
           if [ -s build/dependency-updates/changes.patch ]; then changed=true; else changed=false; fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
           head -c 60000 build/dependency-updates/report.md >> "$GITHUB_STEP_SUMMARY"
