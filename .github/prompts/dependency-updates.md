@@ -46,7 +46,8 @@ Where they describe accounts, branches and PRs, this file wins.
   command, from today's date.
 - Read the release notes of everything you take, for breaking changes and higher SDK requirements. If a
   web page won't load, try the project's changelog on `raw.githubusercontent.com`, or
-  `https://api.github.com/repos/OWNER/REPO/releases`.
+  `https://api.github.com/repos/OWNER/REPO/releases`. Leave out an update whose notes you can't read,
+  unless it fixes a vulnerability.
 - Stay on Kotlin 2.4.x: 2.5.0's iOS compiler doesn't run on Intel Macs. Keep Kotlin, Compose
   Multiplatform and the Android Gradle plugin compatible with each other.
 - No new libraries, no repositories beyond Google Maven and Maven Central, and nothing F-Droid treats
@@ -91,7 +92,7 @@ headings of `.github/pull_request_template.md`:
 - **Decisions for the maintainer:** one question, whether to take these updates, with your
   recommendation. Say so here if a vulnerability that ships in the app is being fixed. Name any new
   version of detekt, ktlint or Spotless as its own question, since it changes the checks. List here any
-  update whose release notes you couldn't read.
+  update you took without being able to read its release notes.
 - **What:** each update as old version, new version, and what matters in its release notes, with a
   link. Vulnerabilities fixed, with their IDs and whether they ship in the app. Vulnerabilities
   that remain. Updates left out, and why.
@@ -103,8 +104,9 @@ headings of `.github/pull_request_template.md`:
 Last, write `build/dependency-updates/status.txt` with one word:
 
 - `complete` if you queried OSV for every component, checked every version against its repository, and,
-  if anything changed, the second OSV query, the script and both verify commands passed on the final
-  state. Finding nothing to update is still `complete`.
+  if anything changed, you read the release notes of each update as above, and the second OSV query, the
+  script and both verify commands passed on the final state. Finding nothing to update is still
+  `complete`.
 - `incomplete` if any of that couldn't run or didn't pass, if an existing checksum changed, or if you
   changed nothing and a vulnerability remains in something that ships. The run then fails and opens an
   issue, so the maintainer sees it.
