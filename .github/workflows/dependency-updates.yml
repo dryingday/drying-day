@@ -150,6 +150,7 @@ jobs:
             echo "::error::The agent finished without writing its report."
             exit 1
           fi
+          head -c 60000 build/dependency-updates/report.md >> "$GITHUB_STEP_SUMMARY"
           # Only the versions. New files are ignored, since the sandbox leaves empty ones behind. The
           # checksums are left out, since only a Mac can list them all.
           git add gradle/libs.versions.toml gradle/wrapper/gradle-wrapper.properties
@@ -161,7 +162,6 @@ jobs:
           git diff --cached --binary --full-index "$GITHUB_SHA" > build/dependency-updates/changes.patch
           if [ -s build/dependency-updates/changes.patch ]; then changed=true; else changed=false; fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
-          head -c 60000 build/dependency-updates/report.md >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

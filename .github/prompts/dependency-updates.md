@@ -54,9 +54,10 @@ Where they describe accounts, branches and PRs, this file wins.
 
 ## Make the changes
 
-- For Gradle, run `./gradlew wrapper --gradle-version X --gradle-distribution-sha256-sum Y`, with the
-  published checksum. Then run `git checkout -- gradlew gradlew.bat gradle/wrapper/gradle-wrapper.jar`,
-  since only the version and checksum may change. Editing the file directly is refused.
+- For Gradle, before you edit the catalogue, run
+  `./gradlew wrapper --gradle-version X --gradle-distribution-sha256-sum Y` with the published checksum.
+  Then run `git checkout -- gradlew gradlew.bat gradle/wrapper/gradle-wrapper.jar`, since only the
+  version and checksum may change. Editing the file directly is refused.
 - After the version changes, run `python3 scripts/update-verification-metadata.py`, so the build accepts
   the new files. This is Linux, so its list lacks the iOS entries, which is expected. Leave the file as
   the script wrote it: a later job on a Mac makes the real one from your version changes, and compiles
