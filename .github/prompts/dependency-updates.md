@@ -8,6 +8,11 @@ Leave your changes in the working tree and write a report. A later job, which yo
 turns them into a PR for the maintainer. Don't commit, push, or open anything: your GitHub access is
 read-only.
 
+Before anything else, create `build/dependency-updates/report.md` saying the run is unfinished, and
+`build/dependency-updates/status.txt` saying `incomplete`. Replace both at the end. Run every command in
+the foreground and wait for it. Don't finish while something is still running, and don't run
+`./gradlew clean`, which would delete them.
+
 Read first: `CLAUDE.md`, `docs/review-policy.md`, `REVIEW.md`, `CONTRIBUTING.md`,
 `gradle/libs.versions.toml` with its comments, and `scripts/update-verification-metadata.py`.
 Where they describe accounts, branches and PRs, this file wins.

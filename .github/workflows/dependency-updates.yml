@@ -31,6 +31,8 @@ jobs:
       # Builds take longer than the agent's usual limits: 20 minutes by default, 45 at most.
       BASH_DEFAULT_TIMEOUT_MS: '1200000'
       BASH_MAX_TIMEOUT_MS: '2700000'
+      # A build moved to the background can be left behind when the agent ends its turn.
+      CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1'
     outputs:
       changed: ${{ steps.patch.outputs.changed }}
     steps:
@@ -75,7 +77,8 @@ jobs:
           echo "allprojects { plugins.withId('com.diffplug.spotless') { spotless { lineEndings = 'UNIX' } } }" \
             > ~/.gradle/init.d/spotless-line-endings.gradle
 
-      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+      - id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }} # Read-only, from the permissions above.
@@ -83,6 +86,23 @@ jobs:
           claude_args: >-
             --model sonnet
             --allowedTools "Read,Edit,Write,Glob,Grep,Agent,WebFetch,Bash(./gradlew:*),Bash(python3:*),Bash(curl:*),Bash(git:*)"
+
+      # The action hides the session, since command output could hold secrets. The commands
+      # themselves and the last message are enough to see what went wrong.
+      - name: Show what the agent did
+        if: ${{ !cancelled() && steps.claude.outputs.execution_file != '' }}
+        shell: bash
+        env:
+          SESSION: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          echo "Commands:"
+          jq -r '.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and .name == "Bash")
+            | "  " + (.input.command | gsub("\\s+"; " ") | .[0:300])' "$SESSION"
+          echo "Refused:"
+          jq -r '.[] | select(.type == "result") | .permission_denials[]?
+            | "  " + .tool_name + " " + (.tool_input | tostring | .[0:300])' "$SESSION"
+          echo "Last message:"
+          jq -r '.[] | select(.type == "result") | .result // .subtype' "$SESSION"
 
       - name: Save the changes as a patch
         id: patch
